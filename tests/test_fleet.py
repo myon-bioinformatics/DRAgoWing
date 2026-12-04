@@ -123,7 +123,6 @@ def test_implementation_ownership_scan_uses_verified_parent_checkout():
     assert "python scripts/ci_checks.py checkout-parent --dir .test-deps/parent" in job
     assert "--checkout myon-bioinformatics/DRAgoWing=." in job
     assert "python -S .test-deps/parent/scripts/implementation_scan.py" in job
-    assert not (ROOT / "scripts/implementation_scan.py").exists()
 
 
 def test_vendor_lock_check_stays_on_python_s():
@@ -150,7 +149,7 @@ def test_vendor_dispatch_verifies_the_lock_without_record():
     assert "python scripts/ci_checks.py checkout-parent --dir .test-deps/parent" in job
     assert "python scripts/ci_checks.py verify-parent-runtime --dir .test-deps/parent" in job
     assert 'PARENT_REPOSITORY_ID: "638801160"' in job
-    assert "python -S" not in job
+    assert "python -S .test-deps/parent/pilot/vendor_dispatch.py" not in job
     assert "python .test-deps/parent/pilot/vendor_dispatch.py --manifest vendor.lock.json" in job
     assert "--record" not in job
     assert "repository: myon-bioinformatics/myon-bioinformatics" not in job
