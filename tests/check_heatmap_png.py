@@ -683,8 +683,8 @@ def main():
                             expected_transform = transformed(data, transpose, flip)
                             semantic = check_semantics(page, original, expected_transform)
                             geometry = observe(page, expected_transform)
-                            assert geometry['status'] == 'pass', geometry['failed']
                             case['transforms'].append({'transpose': transpose, 'flip': flip, 'semantics': semantic, 'observation': geometry})
+                            assert geometry['status'] == 'pass', geometry['failed']
                     if width == 320 and theme == 'modern':
                         source = draw(page, FIXTURES['short'], theme)
                         page.locator('#trace-index').select_option('1')
