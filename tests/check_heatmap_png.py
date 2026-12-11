@@ -374,7 +374,8 @@ def check_layout_receipt_policy(observation):
     # provider's evidence boundary without another browser observation.
     from btklib.platform_adapter import evaluate_layout_checkpoint
     try:
-        evaluate_layout_checkpoint(layout, local_scroll=observation['scroll'])
+        evaluate_layout_checkpoint(layout, within={'svg': svg_box, 'background': background_box},
+                                   local_scroll=observation['scroll'])
     except ValueError as error:
         assert 'stationary horizontal' in str(error), error
     else:
