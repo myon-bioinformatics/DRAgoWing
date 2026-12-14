@@ -664,7 +664,7 @@ def check_scrub(browser, directory):
                   return {index: Math.round(s.scrollLeft / s.clientWidth), plot: [plot.width, plot.height],
                           cursor: at(document.querySelector('.dw-cursor'))[0],
                           dots: [...document.querySelectorAll('.dw-dot')].map(at),
-                          card: s.children[Math.round(s.scrollLeft / s.clientWidth)].textContent}""")
+                          card: s.children[Math.round(s.scrollLeft / s.clientWidth)].textContent} }""")
                 # The plot area of the 700×500 image: 80px on the left and the right margin the legend takes.
                 svg = figure_svg(multi_series_figure(series=series, x_title="モデル時刻", title="観測槽")).decode()
                 left, top, plot_w, plot_h = map(float, re.search(
