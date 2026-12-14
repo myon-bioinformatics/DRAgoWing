@@ -2892,8 +2892,8 @@ def _series_scrub(spec: dict, svg: bytes, image: str, source: str) -> str:
     """🎚️ 線グラフの x を、ボタンではなく横スクロール1本でなめらかに動かす（HTML と CSS だけ、JS なし）。
 
     x ごとの読み値を横に並べ、スクロールの位置（scroll-snap）がそのまま x になる。
-    `animation-timeline` が使えるブラウザでは、同じスクロールで縦線と各系列の点が線の上を進む。
-    使えなければ読み値の帯だけが動く。x が数値で 2 つ以上あるときだけ（それ以外は空文字）。
+    同じスクロールで縦線と各系列の点が線の上を進む（CSS標準の `animation-timeline`、旧ブラウザ向けの分岐なし）。
+    x が数値で 2 つ以上あるときだけ（それ以外は空文字）。
     """
     pm = plotly_min()
     traces, layout = spec["data"], spec["layout"]
@@ -2952,17 +2952,16 @@ def _series_scrub(spec: dict, svg: bytes, image: str, source: str) -> str:
             f'{num(r.get(v))}</span>' for t, c, r in zip(traces, colors, readings)) + "</li>"
         for v in xs)
     css = (".dw-scrub{timeline-scope:--dw-scrub}.dw-plot{position:relative;width:fit-content}"
-           ".dw-plot img{display:block}.dw-cursor,.dw-dot{display:none}"
+           ".dw-plot img{display:block}"
            ".dw-read{display:flex;position:sticky;left:0;max-width:100%;margin:0;padding:0;list-style:none;"
            "overflow-x:auto;scroll-snap-type:x mandatory;scroll-timeline:--dw-scrub x}"
            ".dw-read li{flex:0 0 100%;box-sizing:border-box;scroll-snap-align:start;padding:8px 16px;"
            "display:flex;flex-wrap:wrap;gap:0 16px;font-variant-numeric:tabular-nums}"
            ".dw-read i{font-style:normal;margin-right:4px}"
-           "@supports (animation-timeline:scroll()){.dw-cursor,.dw-dot{display:block;position:absolute;"
-           "animation:linear both;animation-timeline:--dw-scrub}"
+           ".dw-cursor,.dw-dot{position:absolute;animation:linear both;animation-timeline:--dw-scrub}"
            f".dw-cursor{{top:{round(top / height * 100, 3)}%;height:{round(plot_h / height * 100, 3)}%;"
            "width:0;border-left:1px solid currentColor;opacity:.6}"
-           ".dw-dot{width:8px;height:8px;margin:-4px 0 0 -4px;border-radius:50%;background:var(--dw-c)}}")
+           ".dw-dot{width:8px;height:8px;margin:-4px 0 0 -4px;border-radius:50%;background:var(--dw-c)}")
     return (f'<figure class="dragowing-figure"><div class="dw-scrub"><style>{css}{"".join(frames)}</style>'
             f'<div class="dw-plot">{image}<i class="dw-cursor" style="animation-name:{name}-x"></i>{"".join(dots)}</div>'
             f'<ol class="dw-read" tabindex="0" aria-label="{html.escape(label, quote=True)}を動かす">{cards}</ol></div></figure>')
