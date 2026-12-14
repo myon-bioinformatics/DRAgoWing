@@ -3050,7 +3050,7 @@ def _graph_scrub(spec: dict, svg: bytes, image: str, source: str) -> str:
                 continue
             if not shown and i > 1:   # hidden until its first hop, already at that hop's start
                 x, y = at(hop[0])
-                keys.append(f"0%{{left:{x}%;top:{y}%;opacity:0}}")
+                keys.append(f"0%{{left:{x}%;top:{y}%;opacity:0}}{stop(i - 1)}%{{opacity:0}}")
             shown = True
             color = step.get("color") or default
             lengths = [0.0]

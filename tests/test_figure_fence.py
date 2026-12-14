@@ -323,7 +323,7 @@ class FigureFenceTests(unittest.TestCase):
         for pct, where in (("0", "a"), ("25.0", "sw"), ("50.0", "b"), ("75.0", "sw"), ("100.0", "a")):
             self.assertTrue(close(at(p0, pct), node[where]), (pct, where, p0))
         self.assertTrue(close(at(p1, "50.0"), node["c"]), p1)
-        self.assertRegex(p1, r"^0%\{[^}]*opacity:0\}")   # hidden until the broadcast
+        self.assertRegex(p1, r"^0%\{[^}]*opacity:0\}25\.0%\{opacity:0\}25\.001%")   # hidden until the broadcast
         self.assertIn("50.001%{opacity:0}", p1)            # and gone again after it
         self.assertIn("background-color:#16a34a", p0)
         text = figure_fence_text(self.body("graph", args))
