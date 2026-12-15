@@ -306,3 +306,20 @@ def test_gif_chain_figure_renders_animated_gif_and_rejects_bad_inputs():
         with case.assertRaises(ValueError):
             chain_gif_bytes(bad)
 
+
+
+def test_chain_gif_fits_small_horizontal_and_vertical_motion() -> None:
+    from draglib.gif import chain_gif_bytes
+
+    for axis in (0, 1):
+        def render(scale: float) -> bytes:
+            frames = []
+            for step in range(2):
+                nodes = [[0.0, 0.0] for _ in range(3)]
+                for k, node in enumerate(nodes):
+                    node[axis] = (step - k) * scale
+                frames.append({"step": step, "nodes": nodes})
+            return chain_gif_bytes(frames, width=200, height=120, delay_cs=11)
+
+        assert render(1e-5) == render(1.0)
+        assert render(0.0) != render(1.0)

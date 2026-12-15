@@ -373,10 +373,8 @@ def _prepare_chain(frames, *, width, height, delay_cs, smear=False, color="#38bd
 
     x_min, x_max = min(all_x), max(all_x)
     y_min, y_max = min(all_y), max(all_y)
-    if x_max == x_min:
-        x_max = x_min + 1.0
-    if y_max == y_min:
-        y_max = y_min + 1.0
+    if not (math.isfinite(x_max - x_min) and math.isfinite(y_max - y_min)):
+        raise ValueError("chain coordinate span must be finite")
     color_idx = _COLOR_MAP.get(str(color).lower(), 4)
     return parsed_frames, x_min, x_max, y_min, y_max, color_idx
 
@@ -397,13 +395,18 @@ def chain_gif_bytes(
     pad = 20
     plot_w = width - 2 * pad
     plot_h = height - 2 * pad
-    scale = min(plot_w / (x_max - x_min), plot_h / (y_max - y_min))
-    cx_mid = 0.5 * (x_min + x_max)
-    cy_mid = 0.5 * (y_min + y_max)
+    x_span, y_span = x_max - x_min, y_max - y_min
+    span = max(x_span, y_span)
+    # Fit the nonzero spans without padding a flat axis in data units.
+    unit = span or 1.0
+    x_extent, y_extent = x_span / unit, y_span / unit
+    magnification = 1.0 / max(x_extent / plot_w, y_extent / plot_h) if span else 1.0
 
     def to_px(x: float, y: float) -> tuple[int, int]:
-        px = int(round(width * 0.5 + (x - cx_mid) * scale))
-        py = int(round(height * 0.5 - (y - cy_mid) * scale))
+        relative_x = (x - x_min) / unit - 0.5 * x_extent
+        relative_y = (y - y_min) / unit - 0.5 * y_extent
+        px = int(round(width * 0.5 + relative_x * magnification))
+        py = int(round(height * 0.5 - relative_y * magnification))
         return px, py
 
     bg = bytearray(width * height)
