@@ -3384,7 +3384,7 @@ def figure_fence_text(source: str, *, width: int = 80, ascii_artist=None) -> str
               [(label, *(s[row] for s in series)) for row, label in enumerate(labels)])
         if args.get("value_prefix") or args.get("value_suffix"):
             lines.append(f"表示単位: {args.get('value_prefix', '')}{{値}}{args.get('value_suffix', '')}")
-    elif kind in ("series", "multi-series", "gif-series"):
+    elif kind in ("series", "multi-series", "gif-series", "gif-chain"):
         ticks = "▁▂▃▄▅▆▇█"
         traces = [t for t in data if t.get("type") == "scatter"]
         values = [v for t in traces for v in t["y"] if type(v) in (int, float)]

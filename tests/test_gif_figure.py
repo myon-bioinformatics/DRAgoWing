@@ -258,7 +258,7 @@ if __name__ == "__main__":
 def test_figure_kinds_is_the_read_only_list_the_fence_accepts():
     import pytest
     from dragowing import FIGURE_KINDS
-    assert tuple(FIGURE_KINDS) == ("bar", "stacked-bar", "series", "multi-series", "gif-series",
+    assert tuple(FIGURE_KINDS) == ("bar", "stacked-bar", "series", "multi-series", "gif-series", "gif-chain",
                                    "needle", "clock", "matrix", "graph", "grid-height")
     with pytest.raises(TypeError):
         FIGURE_KINDS["pie"] = None
