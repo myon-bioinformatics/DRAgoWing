@@ -657,11 +657,22 @@ def check_excel(browser, html, output):
         page = context.new_page()
         try:
             page.goto(origin + "/" + html.name)
+            csv = lambda: page.evaluate("""async () => (await fetch(document.querySelector('a[download="heatmap.csv"]').href)).text()""")
+            large = [[1] * 64 for _ in range(64)]
+            large[-1][-1] = "=A1+2"
+            page.locator("#source").fill(json.dumps(large))
+            page.locator("#draw-btn").click()
+            at_limit = csv().splitlines()
+            assert len(at_limit) == 65 and at_limit[-1].split(",")[-1] == "3"
+            page.locator("#source").fill(json.dumps([[1] * 65 for _ in range(65)]))
+            page.locator("#draw-btn").click()
+            assert "4096セル" in page.locator("#status").inner_text()
+            assert page.locator('a[download="heatmap.csv"]').count() == 0
+            assert not requests, "ordinary CSV processing started Python"
             page.locator("#source").fill(json.dumps(matrix, ensure_ascii=False))
             page.locator("#draw-btn").click()
             page.locator("#transpose").check()
             page.locator("#flip-y").check()
-            csv = lambda: page.evaluate("""async () => (await fetch(document.querySelector('a[download="heatmap.csv"]').href)).text()""")
             expected = ",火,月\n朝,-2.5,1\n昼,-3,\n夜,,-4.5\n"
             assert csv() == expected and not requests, "ordinary draw started Python"
             with page.expect_download(timeout=200_000) as downloaded:
