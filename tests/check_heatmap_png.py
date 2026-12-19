@@ -642,6 +642,40 @@ def check_tsv_drafts(browser, origin, html):
     return {"status": "pass", "widths": [320, 1280], "literal_drafts": 2, "quoted_tab": True}
 
 
+def check_table_appearance_drafts(browser, origin, html):
+    """One validated appearance record restores next to the existing formula draft."""
+    for width in (320, 1280):
+        with browser.new_context(viewport={"width": width, "height": 900}) as context:
+            page = context.new_page()
+            page.goto(origin + "/" + html.name)
+            source = page.locator("#source")
+            raw = json.dumps({"z": [[2, "=A1*3", None]], "x": ["A", "B", "C"], "y": ["row"]})
+            source.fill(raw)
+            page.locator("#format").select_option("json")
+            page.locator("#palette").select_option("plasma")
+            inspector = page.locator('[data-studio-inspector="table-studio"]')
+            inspector.locator("summary").click()
+            inspector.locator("input[type=color]").fill("#6a297d")
+            inspector.locator("#table-studio-appearance-font").select_option("Yu Mincho")
+            size = inspector.locator("#table-studio-appearance-size")
+            size.fill("22")
+            size.press("Tab")
+            matrix = page.locator('a[download="matrix.json"]')
+            read = lambda: matrix.evaluate("async a => (await fetch(a.href)).json()")
+            assert read()["appearance"] == {"color": "#6a297d", "font": "Yu Mincho", "size": 22}
+            page.reload()
+            assert inspector.get_attribute("open") is None
+            assert source.input_value() == raw and page.locator("#palette").input_value() == "plasma"
+            assert read() == json.loads(raw) | {"appearance": {"color": "#6a297d", "font": "Yu Mincho", "size": 22}}
+            assert page.locator("#data-table td").nth(1).inner_text() == "6"
+            inspector.locator("summary").click()
+            inspector.locator("#table-studio-reset-appearance").click()
+            page.reload()
+            assert read() == json.loads(raw) and source.input_value() == raw
+            assert page.locator("#palette").input_value() == "plasma"
+    return {"status": "pass", "widths": [320, 1280]}
+
+
 def check_excel(browser, html, output):
     """One real PSWB Python room and XLSX edit/import cycle; no mocked writer."""
     from btk import serve_static
@@ -819,6 +853,7 @@ def main():
             from btk import serve_static
             with serve_static(args.html.resolve().parent) as origin:
                 report["tsv_drafts"] = check_tsv_drafts(browser, origin, args.html)
+                report["table_appearance_drafts"] = check_table_appearance_drafts(browser, origin, args.html)
             report["excel"] = check_excel(browser, args.html, args.out)
             browser.close()
             assert sum('layout_receipt_policy' in case for case in report['cases']) == 4

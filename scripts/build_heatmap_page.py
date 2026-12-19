@@ -164,6 +164,7 @@ PAGE = r"""<!doctype html>
 <section data-heatmap-result aria-label="結果">
 <section class="ui-panel" aria-labelledby="preview-heading">
   <h2 id="preview-heading">プレビューと統計</h2>
+  <input type="hidden" id="table-appearance-draft" data-ui-draft="table-appearance" value="{}">
   __TABLE_INSPECTOR__
   <p role="status" id="status" class="hm-status" aria-live="polite"></p>
   __STATS__
@@ -959,8 +960,12 @@ SCRIPT = r"""(() => {
   // 📝 PySaiyanWeBoo's records.js keeps every [data-ui-draft] field under SCOPE (restored now, saved on input);
   // a draw also saves what the page itself changed (a sample, the defaults).
   const drafts = ui.bindDrafts(document, { scope: "dragowing-heatmap/2" });
+  const appearanceDraft = el("table-appearance-draft");
+  try { tableAppearance = tableAppearancePatch(JSON.parse(appearanceDraft.value)); }
+  catch { tableAppearance = {}; }
   el("steps-range").value = el("steps").value;
   function saveDraft() {
+    appearanceDraft.value = JSON.stringify(tableAppearance);
     for (const field of drafts) field.dispatchEvent(new Event("input"));
   }
 
