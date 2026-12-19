@@ -107,6 +107,44 @@ async () => {
     if (JSON.stringify(matrix[key]) !== JSON.stringify(originalMatrix[key])) throw Error("changed matrix " + key);
   }
   if (await exported("heatmap.csv") !== ",火,月\n朝,4,1\n昼,5,\n夜,6,3\n") throw Error("changed display CSV");
+  const inspector = document.querySelector('[data-studio-inspector="table-studio"]');
+  if (!inspector || inspector.open) throw Error("table inspector must start collapsed");
+  inspector.querySelector("summary").click();
+  const update = (selector, value, event = "change") => {
+    const field = inspector.querySelector(selector);
+    field.value = value;
+    field.dispatchEvent(new Event(event));
+  };
+  const readView = mode => {
+    update("#table-intermediate", mode);
+    return JSON.parse(inspector.querySelector("#table-intermediate-view").textContent);
+  };
+  if (JSON.stringify(readView("source").z) !== JSON.stringify(originalMatrix.z) ||
+      JSON.stringify(readView("visible").z) !== JSON.stringify([[4,1],[5,null],[6,3]]))
+    throw Error("inspector conflates original and evaluated display order");
+  const paintBefore = colors();
+  update("#table-studio-appearance-color", "#6a297d", "input");
+  update("#table-studio-appearance-font", "Yu Mincho");
+  update("#table-studio-appearance-size", "22");
+  const styled = JSON.parse(await exported("matrix.json"));
+  if (styled.appearance.color !== "#6a297d" || styled.appearance.font !== "Yu Mincho" || styled.appearance.size !== 22 ||
+      getComputedStyle(document.querySelector("#data-table")).fontSize !== "22px" ||
+      JSON.stringify(styled.z) !== JSON.stringify(originalMatrix.z) ||
+      JSON.stringify(colors()) !== JSON.stringify(paintBefore))
+    throw Error("table typography or appearance data changed the heatmap or formula input");
+  const fileInput = document.querySelector("#file");
+  const files = new DataTransfer();
+  files.items.add(new File([JSON.stringify(styled)], "styled.json", {type: "application/json"}));
+  fileInput.files = files.files;
+  await fileInput.onchange({target: fileInput});
+  if (JSON.parse(await exported("matrix.json")).appearance.font !== "Yu Mincho" ||
+      JSON.stringify(readView("source").z) !== JSON.stringify(originalMatrix.z))
+    throw Error("opening the saved matrix lost formula or typography");
+  inspector.querySelector("#table-studio-reset-appearance").click();
+  if (Object.hasOwn(JSON.parse(await exported("matrix.json")), "appearance") ||
+      document.querySelector("#data-table").hasAttribute("data-table-appearance"))
+    throw Error("reset failed to restore the original table styling");
+
   document.createElement = create;
   if (canvases) throw Error("table preview allocated a canvas");
   return {status:"pass", contracts:["initial 2x3","SVG-only redraw","CSV","matrix JSON","palette","theme","wide scroll and all 24 labels","source","ragged input","cells and formulas","no image exports"]};
