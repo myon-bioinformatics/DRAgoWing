@@ -121,7 +121,8 @@ PAGE = r"""<!doctype html>
       <div>
         <label for="palette">配色パレット</label>
         <select class="ui-input" id="palette" data-ui-draft="palette">
-          <option value="viridis" selected>Viridis 風（既定・Image Studio と同じ）</option>
+          <option value="white" selected>白（既定・値で色分けしない）</option>
+          <option value="viridis">Viridis 風（Image Studio と同じ）</option>
           <option value="cividis">Cividis 風（色覚多様性配慮）</option>
           <option value="plasma">Plasma 風</option>
           <option value="rdbu">青 – 白 – 赤（発散）</option>
@@ -221,13 +222,14 @@ __SCRIPTS__
 SCRIPT = r"""(() => {
   const DEFAULT_PALETTE = __PALETTE__;
   const PALETTES = {
+    white: { name: "白", stops: ["#FFFFFF", "#FFFFFF"] },
     viridis: { name: "Viridis 風", stops: DEFAULT_PALETTE },
     cividis: { name: "Cividis 風", stops: ["#00224E", "#414D6B", "#7C7B78", "#BBAE6F", "#FEE838"] },
     plasma: { name: "Plasma 風", stops: ["#0D0887", "#7E03A8", "#CC4778", "#F89540", "#F0F921"] },
     rdbu: { name: "青–白–赤", stops: ["#2166AC", "#92C5DE", "#F7F7F7", "#F4A582", "#B2182B"] },
     blues: { name: "青単色", stops: ["#F7FBFF", "#C6DBEF", "#6BAED6", "#2171B5", "#08306B"] },
   };
-  let PALETTE = [...DEFAULT_PALETTE];
+  let PALETTE = PALETTES.white.stops;
   const clone = structuredClone;
   function fail(message) { throw Error(message); }
   const ui = globalThis.PySaiyanWeBoo;
@@ -691,10 +693,13 @@ SCRIPT = r"""(() => {
   }
 
   function applyPalette() {
-    const entry = PALETTES[el("palette").value] || PALETTES.viridis;
+    const entry = PALETTES[el("palette").value] || PALETTES.white;
     PALETTE = el("reverse-palette").checked ? [...entry.stops].reverse() : [...entry.stops];
     return entry.name + (el("reverse-palette").checked ? "（反転）" : "");
   }
+
+  const monochrome = () => PALETTE.every(stop => stop === "#FFFFFF");
+  const scaleLabel = levels => monochrome() ? "値で色分けしない" : levels ? levels + "段階" : "連続色";
 
   const inkOn = fill => ui.contrast(fill, "#000000") >= ui.contrast(fill, "#FFFFFF") ? "#000000" : "#FFFFFF";
   function cellColors(data) {                                // 🌈 the value palette only: what the paint never changes
@@ -733,6 +738,7 @@ SCRIPT = r"""(() => {
     const svg = document.createElementNS(svgNS, "svg");
     const rows = data.z.length, cols = data.xlabels.length;
     const cellH = 40, valueSize = 14, axisSize = 13;
+    const drawCellBorders = monochrome();
     const font = ui.textFont({ font: "sans" });
 
     function append(tag, attrs, parent = svg) {
@@ -770,20 +776,20 @@ SCRIPT = r"""(() => {
     }
     const yLabels = includeAxes ? data.ylabels.map(label => wrap(label, 160, axisSize)) : [];
     const xLabels = includeAxes ? data.xlabels.map(label => wrap(label, cellW - 12, axisSize)) : [];
-    const legend = includeAxes ? wrap(`${fmtNum(data.low)} → ${fmtNum(data.high)} ・ ${data.levels ? data.levels + "段階" : "連続色"} ・ 欠測は透明`, 200, 12) : null;
+    const legend = includeAxes ? wrap(`${fmtNum(data.low)} → ${fmtNum(data.high)} ・ ${scaleLabel(data.levels)} ・ 欠測は透明`, 200, 12) : null;
     const axisLine = Math.max(18, ...yLabels.map(label => label.lineHeight), ...xLabels.map(label => label.lineHeight));
     const legendLine = includeAxes ? Math.max(17, legend.lineHeight) : 17;
     probe.remove();
 
     const left = includeAxes ? Math.max(56, Math.ceil(Math.max(...yLabels.map(label => label.width))) + 20) : 0;
-    const top = includeAxes ? 20 : 0, right = includeAxes ? 24 : 0;
+    const columnHeight = includeAxes ? Math.max(...xLabels.map(label => label.lines.length)) * axisLine : 0;
+    const top = includeAxes ? 20 + columnHeight + 10 : 0, right = includeAxes ? 24 : 0;
     const rowHeights = data.z.map((_, y) => includeAxes ? Math.max(cellH, yLabels[y].lines.length * axisLine + 12) : cellH);
     let gridH = 0;
     const rowTops = rowHeights.map(height => { const start = gridH; gridH += height; return start; });
     const gridW = cols * cellW;
-    const columnHeight = includeAxes ? Math.max(...xLabels.map(label => label.lines.length)) * axisLine : 0;
     const barW = Math.min(240, Math.max(120, gridW));
-    const barY = top + gridH + 10 + columnHeight + 14;
+    const barY = top + gridH + 14;
     const vbW = left + Math.max(gridW, includeAxes ? Math.max(barW, legend.width) : 0) + right;
     const vbH = includeAxes ? barY + 14 + 10 + legend.lines.length * legendLine + 10 : gridH;
     svg.setAttribute("viewBox", `0 0 ${vbW} ${vbH}`);
@@ -808,7 +814,7 @@ SCRIPT = r"""(() => {
       const defs = append("defs", {});
       const grad = append("linearGradient", { id: "hm-grad", x1: "0%", y1: "0%", x2: "100%", y2: "0%" }, defs);
       PALETTE.forEach((c, idx) => {
-        append("stop", { offset: `${(idx / 4) * 100}%`, "stop-color": c }, grad);
+        append("stop", { offset: `${(idx / (PALETTE.length - 1)) * 100}%`, "stop-color": c }, grad);
       });
     }
 
@@ -820,6 +826,7 @@ SCRIPT = r"""(() => {
         width: cellW,
         height: rowHeights[y],
         fill,
+        ...(drawCellBorders && value !== null ? {stroke: "#c0c0c0", "stroke-width": 1} : {}),
         style: `--hm-cell-ink:${ink}`,
         tabindex: "0",
         "data-cell": `${y},${x}`,
@@ -832,13 +839,15 @@ SCRIPT = r"""(() => {
       }
       const yName = data.ylabels[y], xName = data.xlabels[x];
       const paintNote = painted ? ` / 🎨 ${painted}` : "";
-      const info = `${yName} / ${xName}: ${value === null ? "欠測 (null)" : value} (${fill === "none" ? "透明" : fill})${paintNote}`;
-      append("title", {}, rect).textContent = `${yName} / ${xName} / ${value ?? "欠測"}`;
+      const [rawRow, rawCol] = authored(y, x), written = sheet.raw[rawRow][rawCol];
+      const formula = isFormula(written) ? ` / 式: ${written}` : "";
+      const info = `${yName} / ${xName}: ${value === null ? "欠測 (null)" : value} (${fill === "none" ? "透明" : fill})${formula}${paintNote}`;
+      append("title", {}, rect).textContent = `${yName} / ${xName} / ${value ?? "欠測"}${formula}`;
       const showInfo = () => {
         for (const prev of svg.querySelectorAll("rect[data-selected]")) prev.removeAttribute("data-selected");
         rect.setAttribute("data-selected", "");
-        el("cell-info").textContent = `選択セル — 行: ${yName} / 列: ${xName} / 値: ${value === null ? "欠測 (null)" : value} / 色: ${fill === "none" ? "透明 (none)" : fill}${paintNote}`;
-        pickCell(authored(y, x));
+        el("cell-info").textContent = `選択セル — 行: ${yName} / 列: ${xName} / 値: ${value === null ? "欠測 (null)" : value} / 色: ${fill === "none" ? "透明 (none)" : fill}${formula}${paintNote}`;
+        pickCell([rawRow, rawCol]);
       };
       rect.addEventListener("click", showInfo);
       rect.addEventListener("focus", showInfo);
@@ -871,7 +880,7 @@ SCRIPT = r"""(() => {
           top + rowTops[y] + (rowHeights[y] - label.lines.length * axisLine) / 2, "end");
       });
       xLabels.forEach((label, x) => {
-        axisText(label, "column", x, left + (x + 0.5) * cellW, top + gridH + 10, "middle");
+        axisText(label, "column", x, left + (x + 0.5) * cellW, 20 + (columnHeight - label.lines.length * axisLine), "middle");
       });
 
       if (data.levels) {
@@ -923,7 +932,7 @@ SCRIPT = r"""(() => {
 
     el("legend-low").textContent = `下限: ${fmtNum(data.low)}`;
     el("legend-high").textContent = `上限: ${fmtNum(data.high)}`;
-    el("legend-note").textContent = `${paletteLabel} ・ ${data.levels ? data.levels + "段階" : "連続色"} ・ 欠測は透明`;
+    el("legend-note").textContent = `${paletteLabel} ・ ${scaleLabel(data.levels)} ・ 欠測は透明`;
     const bar = el("legend-bar");
     bar.replaceChildren();
     if (data.levels) {
@@ -1130,7 +1139,7 @@ SCRIPT = r"""(() => {
       paintTableAppearance();
       syncTableAppearance();
       el("copy-actions").hidden = false;
-      setStatus(`${rows}行 × ${cols}列 · ${paletteLabel} · ${data.levels ? data.levels + "段階" : "連続色"}`
+      setStatus(`${rows}行 × ${cols}列 · ${paletteLabel} · ${scaleLabel(data.levels)}`
         + (evaluated.formulas ? ` · 🧮 式 ${evaluated.formulas}` : "")
         + (paint ? ` · 🎨 ${paint.flat().filter(Boolean).length}` : ""));
       saveDraft();
@@ -1168,7 +1177,7 @@ SCRIPT = r"""(() => {
     paint = pick = null;
     el("source").value = DEFAULT_SOURCE;
     el("format").value = "auto";
-    el("palette").value = "viridis";
+    el("palette").value = "white";
     el("reverse-palette").checked = false;
     el("steps").value = "0";
     el("steps-range").value = "0";

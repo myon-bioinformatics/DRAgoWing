@@ -13,6 +13,20 @@ async () => {
   if (!document.querySelector('#status').textContent.includes('2行 × 3列') ||
       !document.querySelector('a[download="matrix.json"]') ||
       document.querySelectorAll('#view rect[data-cell]').length !== 6) throw Error('initial 2x3 editor is missing');
+  const cell = (id) => document.querySelector(`#view [data-cell="${id}"]`);
+  const firstRowY = Number(cell("0,0").getAttribute("y"));
+  const heading = document.querySelector('#view [data-axis="column"] tspan');
+  if (!heading || Number(heading.getAttribute("y")) >= firstRowY ||
+      Number(cell("1,0").getAttribute("y")) <= firstRowY) throw Error('column labels or row order moved');
+  if (document.querySelector("#palette").value !== "white" ||
+      cell("0,0").getAttribute("fill").toUpperCase() !== "#FFFFFF" ||
+      cell("0,1").getAttribute("fill").toUpperCase() !== "#FFFFFF" ||
+      cell("1,1").getAttribute("fill") !== "none") throw Error('white mode lost colour or missing-value semantics');
+  const tableVal = [...document.querySelectorAll("#data-table td")].map(x => x.textContent);
+  for (const value of document.querySelectorAll("#view [data-value-cell]")) {
+    const [row, col] = value.dataset.valueCell.split(",").map(Number);
+    if (tableVal[row * 3 + col] !== value.textContent) throw Error("white SVG changed the numeric data");
+  }
   let canvases = 0;
   const create = document.createElement.bind(document);
   document.createElement = (tag, ...args) => {
@@ -83,6 +97,8 @@ async () => {
   document.querySelector("#format").value = "auto";
   document.querySelector("#source").value = "1,2\n3,=A1+B1*2";
   document.querySelector("form").requestSubmit();
+  cell("1,1").dispatchEvent(new MouseEvent("click", {bubbles:true}));
+  if (!document.querySelector("#cell-info").textContent.includes("式: =A1+B1*2")) throw Error("SVG lost authored formula");
   if (!document.querySelector("#status").textContent.includes("式 1")) throw Error("formula was not counted");
   let formulaCell = document.querySelector('#data-table td[data-formula]');
   if (!formulaCell || formulaCell.textContent !== "5") throw Error("formula value is not 5: " + formulaCell?.textContent);
