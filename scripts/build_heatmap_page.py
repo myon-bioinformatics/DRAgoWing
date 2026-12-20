@@ -788,7 +788,6 @@ SCRIPT = r"""(() => {
         width: cellW,
         height: rowHeights[y],
         fill,
-        ...(drawCellBorders && value !== null ? {stroke: "#c0c0c0", "stroke-width": 1} : {}),
         style: `--hm-cell-ink:${ink}`,
         tabindex: "0",
         "data-cell": `${y},${x}`,
@@ -835,6 +834,17 @@ SCRIPT = r"""(() => {
         label.textContent = String(value);
       }
     }));
+
+    // The fill is the text's opaque background. Paint grid lines separately
+    // so neither contrast measurement nor cell hit targets include the stroke.
+    if (drawCellBorders) {
+      const edges = ["M" + left + "," + top + "h" + gridW];
+      for (let x = 0; x <= cols; x++) edges.push("M" + (left + x * cellW) + "," + top + "v" + gridH);
+      for (let y = 0; y < rows; y++)
+        edges.push("M" + left + "," + (top + rowTops[y] + rowHeights[y]) + "h" + gridW);
+      append("path", {d: edges.join(" "), fill: "none", stroke: "#c0c0c0",
+        "stroke-width": 1, "pointer-events": "none", "aria-hidden": "true"});
+    }
 
     if (includeAxes) {
       yLabels.forEach((label, y) => {
