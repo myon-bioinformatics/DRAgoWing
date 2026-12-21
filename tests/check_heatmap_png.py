@@ -732,11 +732,15 @@ def check_cell_paint(browser, origin, html):
             assert before["matrix"] == raw and page.locator("#paint-cell").is_disabled()
             assert "行 ×" not in page.locator("#status").inner_text()           # 📏 the size is the サイズ tile's alone
             # ✏️ C2 shows =SUM(A1:B2) while focused, wider than its 80px column: its row keeps one line, so 🎨 below stays put
-            row, paint_button = page.locator("#data-table tbody tr").nth(1), page.locator("#paint-cell")
-            resting = row.bounding_box()["height"], paint_button.bounding_box()["y"]
+            # in the page (its place in the document: focusing a cell may scroll the window)
+            places = """() => [document.querySelector("#data-table tbody tr:nth-child(2)").getBoundingClientRect().height,
+                               document.querySelector("#paint-cell").getBoundingClientRect().top + scrollY]"""
+            resting = page.evaluate(places)
             cells.nth(5).focus()
             assert cells.nth(5).inner_text() == "=SUM(A1:B2)"
-            assert (row.bounding_box()["height"], paint_button.bounding_box()["y"]) == resting, (width, resting)
+            page.evaluate("() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))")   # scroll.js redraws
+            focused = page.evaluate(places)
+            assert focused == resting, (width, resting, focused)
             for index, color in ((1, "#ffcc00"), (2, "#00aa88")):              # B1 (a formula) and C1 (missing)
                 cells.nth(index).focus()
                 page.locator("#paint-color").fill(color)
