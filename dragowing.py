@@ -3335,14 +3335,16 @@ def graph_figure(nodes, edges, values=None, *, dims=2, title="", positions=None,
         curves = [[(p[0] * k, -p[1] * k) for p in route] for route in routes]
         dots = [(p[0] * k, -p[1] * k) for p in points]
         radius = (16 if node_size is None else node_size) / 2 + 1
-        taken = [box(p, name) for p, name in zip(points, display_labels) if name]
+        # node names keep twice the room above and below (16 px), so a page drawing larger text still has them clear
+        taken = [(x0, y0 - 8, x1, y1 + 8) for p, name in zip(points, display_labels) if name
+                 for x0, y0, x1, y1 in [box(p, name)]]
 
         def hits(edge):
             # px of line (grown by its half width, outline underlay included) under the text, and 64 for each node or
-            # label it touches (labels keep a 4 px gap from one another)
+            # label it touches (labels keep an 8 px gap from one another)
             x0, y0, x1, y1 = edge
             return (64 * sum((max(x0 - x, 0, x - x1) ** 2 + max(y0 - y, 0, y - y1) ** 2) < radius ** 2 for x, y in dots)
-                    + 64 * sum(x0 < o[2] + 4 and o[0] < x1 + 4 and y0 < o[3] + 4 and o[1] < y1 + 4 for o in taken)
+                    + 64 * sum(x0 < o[2] + 8 and o[0] < x1 + 8 and y0 < o[3] + 8 and o[1] < y1 + 8 for o in taken)
                     + sum(crosses(a, b, (x0 - w, y0 - w, x1 + w, y1 + w)) for w, a, b in segments))
 
         texts = [escape(v) for v in edge_labels]
