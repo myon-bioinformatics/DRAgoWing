@@ -3630,12 +3630,15 @@ def _chain_readings(spec):
     return axes, interval, readings
 
 
-def figure_fence_html(source: str) -> str:
+def figure_fence_html(source: str, *, dark_ink: str | None = None) -> str:
     """Render a fence as an existing SVG or animated GIF image, without JS.
 
     SVG is embedded as an image (no temporary asset, no active SVG document).
     A 3D graph requires an explicit interactive host: use figure_fence_spec and
     its existing Plotly renderer, never silently flatten it to 2D.
+    🌗 ``dark_ink`` (#RRGGBB), for a host whose theme can be dark: the one image also holds the figure drawn in that ink,
+    shown where the <img>'s colour-scheme is dark (``prefers-color-scheme`` inside an SVG image follows its embedding
+    element). Where it is light the image draws exactly what it draws without it.
     """
     spec = figure_fence_spec(source)
     if any(trace.get("type") == "scatter3d" for trace in spec["data"]):
@@ -3644,7 +3647,15 @@ def figure_fence_html(source: str) -> str:
     raw = figure_gif(spec) if animated else figure_svg(spec)
     mime = "image/gif" if animated else "image/svg+xml"
     alt = html.escape(figure_fence_alt(spec, animated=animated), quote=True)
-    data = base64.b64encode(raw).decode("ascii")
+    shown = raw
+    if dark_ink is not None and not animated:
+        dark = figure_svg(_ink(deepcopy(spec), dark_ink), id_prefix="dw-dark")
+        head = re.match(rb"<svg[^>]*>", raw).group()
+        shown = (head + b"<style>@media not (prefers-color-scheme:dark){.dw-dark{display:none}}"
+                 b"@media (prefers-color-scheme:dark){.dw-light{display:none}}</style>"
+                 + raw.replace(b"<svg ", b'<svg class="dw-light" ', 1)
+                 + dark.replace(b"<svg ", b'<svg class="dw-dark" ', 1) + b"</svg>")
+    data = base64.b64encode(shown).decode("ascii")
     # 📐 the image's own size (GIF logical screen, or the SVG root's width/height), so the page reserves its box before decoding
     width, height = ((int.from_bytes(raw[6:8], "little"), int.from_bytes(raw[8:10], "little")) if animated else
                      map(int, re.match(rb'<svg[^>]*?\swidth="(\d+)"[^>]*?\sheight="(\d+)"', raw).groups()))
