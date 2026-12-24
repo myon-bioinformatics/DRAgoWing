@@ -252,6 +252,7 @@ class SpineLayoutTests(unittest.TestCase):
         spec = graph_figure(nodes, edges, node_labels=names, edge_labels=relations,
                             directed=True, spine=["a"])
         self.assertEqual(spec["data"][2]["text"], relations)
+        self.assertEqual(spec["data"][0].pop("opacity"), .6)  # 🫥 labelled edges fade by default
         self.assertEqual(spec["data"][0], graph_figure(nodes, edges, directed=True, spine=["a"])["data"][0])
         svg = ET.fromstring(figure_svg(spec))
         labels = {node.text for node in svg.iter("{http://www.w3.org/2000/svg}text")}
