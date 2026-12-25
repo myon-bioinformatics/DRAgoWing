@@ -190,12 +190,13 @@ def encode_gif(
 
 
 def _lzw_decode(data: bytes, min_code_size: int, count: int) -> bytes:
+    if not 2 <= min_code_size <= 8:
+        raise ValueError("bad GIF LZW minimum code size")
     clear, eoi = 1 << min_code_size, (1 << min_code_size) + 1
-    size, pos, out = min_code_size + 1, 0, bytearray()
+    size, offset, bit_buf, bit_count = min_code_size + 1, 0, 0, 0
+    out = bytearray()
     table: list[bytes] = []
     prev = None
-    bits = int.from_bytes(data, "little")
-    total = len(data) * 8
 
     def reset():
         nonlocal table, size, prev
@@ -203,68 +204,131 @@ def _lzw_decode(data: bytes, min_code_size: int, count: int) -> bytes:
         size, prev = min_code_size + 1, None
 
     reset()
-    while pos + size <= total and len(out) < count:
-        code = (bits >> pos) & ((1 << size) - 1)
-        pos += size
+    first = True
+    while True:
+        while bit_count < size and offset < len(data):
+            bit_buf |= data[offset] << bit_count
+            bit_count += 8
+            offset += 1
+        # The existing encoder may finish at a width transition using the
+        # previous width for EOI. Preserve those bytes at an exact byte boundary.
+        if bit_count < size:
+            if (len(out) == count and size > min_code_size + 1
+                    and len(table) == (1 << (size - 1))
+                    and bit_count == size - 1 and bit_buf == eoi):
+                return bytes(out)
+            raise ValueError("missing GIF LZW end code")
+        code = bit_buf & ((1 << size) - 1)
+        bit_buf >>= size
+        bit_count -= size
+        if first and code != clear:
+            raise ValueError("missing GIF LZW clear code")
+        first = False
         if code == clear:
             reset()
             continue
         if code == eoi:
-            break
+            if len(out) != count or offset != len(data) or bit_buf:
+                raise ValueError("GIF frame size or end padding mismatch")
+            return bytes(out)
         if code < len(table):
             entry = table[code]
-            if prev is not None:
-                table.append(prev + entry[:1])
-        elif prev is not None and code == len(table):
+        elif prev is not None and code == len(table) and len(table) < 4096:
             entry = prev + prev[:1]
-            table.append(entry)
         else:
             raise ValueError("bad LZW code")
+        if len(out) + len(entry) > count:
+            raise ValueError("GIF frame size mismatch")
+        if prev is not None and len(table) < 4096:
+            table.append(prev + entry[:1])
         out += entry
         prev = entry
         if len(table) == (1 << size) and size < 12:
             size += 1
-    return bytes(out)
 
 
-def read_gif(data: bytes) -> dict:
-    """Read a GIF89a back as palette indices: ``{width, height, frames}``, each frame the whole screen after drawing it.
+def read_gif(data: bytes, *, max_decoded_bytes: int = 256 * 1024 * 1024) -> dict:
+    """Check this module's GIF89a output as composited palette indices.
 
-    A small checker for this module's output (and FFSS pixel water): frames are drawn over the previous one.
+    Supports global palettes and non-interlaced, opaque frames retained on
+    the canvas; not a general GIF renderer. The caller can explicitly raise
+    the decoded-frame byte budget for larger trusted animations.
     """
-    if data[:6] != b"GIF89a":
-        raise ValueError("bad GIF signature")
+    if type(max_decoded_bytes) is not int or max_decoded_bytes < 1:
+        raise ValueError("max_decoded_bytes must be a positive integer")
+    if len(data) < 13 or data[:6] != b"GIF89a":
+        raise ValueError("bad GIF header")
     w, h, flags = struct.unpack("<HHB", data[6:11])
-    pos = 13 + (3 * (2 << (flags & 7)) if flags & 0x80 else 0)
-    canvas = bytearray(w * h)
+    if not (1 <= w <= 4096 and 1 <= h <= 4096):
+        raise ValueError("GIF dimensions outside 1..4096")
+    frame_size = w * h
+    if frame_size > max_decoded_bytes:
+        raise ValueError("GIF decoded frame budget exceeded")
+    if not flags & 0x80:
+        raise ValueError("GIF requires a global color table")
+    colors = 2 << (flags & 7)
+    pos = 13 + 3 * colors
+    if pos > len(data) or data[11] >= colors:
+        raise ValueError("bad GIF global color table")
+    canvas = bytearray(frame_size)
     frames = []
+
+    def sub_blocks(start: int, *, collect: bool = False):
+        body = bytearray()
+        while start < len(data):
+            n = data[start]
+            start += 1
+            if not n:
+                return start, body
+            if start + n > len(data):
+                break
+            if collect:
+                body.extend(data[start:start + n])
+            start += n
+        raise ValueError("truncated GIF sub-block")
+
     while pos < len(data):
         b = data[pos]
         if b == 0x3B:
-            break
+            if not frames or pos + 1 != len(data):
+                raise ValueError("bad GIF trailer")
+            return {"width": w, "height": h, "frames": frames}
         if b == 0x21:  # extension
-            pos += 2
-            while data[pos]:
-                pos += data[pos] + 1
-            pos += 1
+            if pos + 2 > len(data):
+                raise ValueError("truncated GIF extension")
+            label = data[pos + 1]
+            if label == 0xF9:
+                if pos + 8 > len(data) or data[pos + 2] != 4 or data[pos + 7]:
+                    raise ValueError("bad GIF graphic control")
+                # Only disposal 0 (unspecified) and 1 (retain), no transparency.
+                if data[pos + 3] & ~0x04:
+                    raise ValueError("unsupported GIF graphic control")
+            elif label not in (0xFF, 0xFE):
+                raise ValueError("unsupported GIF extension")
+            pos, _ = sub_blocks(pos + 2)
             continue
         if b != 0x2C:
             raise ValueError(f"unexpected block 0x{b:02x}")
-        x, y, fw, fh, _ = struct.unpack("<HHHHB", data[pos + 1:pos + 10])
+        if pos + 11 > len(data):
+            raise ValueError("truncated GIF image descriptor")
+        x, y, fw, fh, image_flags = struct.unpack("<HHHHB", data[pos + 1:pos + 10])
+        if not fw or not fh or x + fw > w or y + fh > h:
+            raise ValueError("GIF rectangle outside screen")
+        if image_flags & 0xC0:
+            raise ValueError("unsupported GIF local palette or interlace")
+        if not frames and (x, y, fw, fh) != (0, 0, w, h):
+            raise ValueError("GIF first frame must fill screen")
+        if len(frames) >= 10000 or (len(frames) + 1) * frame_size > max_decoded_bytes:
+            raise ValueError("GIF decoded frame budget exceeded")
         min_size = data[pos + 10]
-        pos += 11
-        body = bytearray()
-        while data[pos]:
-            body += data[pos + 1:pos + 1 + data[pos]]
-            pos += data[pos] + 1
-        pos += 1
-        pix = _lzw_decode(bytes(body), min_size, fw * fh)
-        if len(pix) != fw * fh:
-            raise ValueError("GIF frame size mismatch")
+        pos, body = sub_blocks(pos + 11, collect=True)
+        pix = _lzw_decode(body, min_size, fw * fh)
+        if max(pix) >= colors:
+            raise ValueError("GIF pixel index outside palette")
         for r in range(fh):
             canvas[(y + r) * w + x:(y + r) * w + x + fw] = pix[r * fw:(r + 1) * fw]
         frames.append(bytes(canvas))
-    return {"width": w, "height": h, "frames": frames}
+    raise ValueError("missing GIF trailer")
 
 
 def _draw_line(buf: bytearray, width: int, height: int, x0: int, y0: int, x1: int, y1: int, color: int) -> None:
