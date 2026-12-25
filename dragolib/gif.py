@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import struct
 
-# 16-color palette (4-bit color depth, LZW min_code_size=4)
+# Default 16-color palette (4-bit color depth, LZW min_code_size=4)
 _PALETTE: tuple[tuple[int, int, int], ...] = (
     (15, 23, 42),     # 0: #0f172a background
     (30, 41, 59),     # 1: #1e293b grid/panel
@@ -98,35 +98,67 @@ def _validate_delay_cs(delay_cs: int) -> None:
         raise ValueError("delay_cs must be an integer in 1..65535")
 
 
+def _changed_rect(frame: bytes, prev: bytes, width: int, height: int) -> tuple[int, int, int, int]:
+    """The rectangle (x0, y0, x1, y1) holding every pixel that differs from the previous frame; 1x1 when none do."""
+    rows = [y for y in range(height) if frame[y * width:(y + 1) * width] != prev[y * width:(y + 1) * width]]
+    if not rows:
+        return 0, 0, 1, 1
+    x0, x1 = width, 0
+    for y in rows:
+        a, b = frame[y * width:(y + 1) * width], prev[y * width:(y + 1) * width]
+        x0 = min(x0, next(x for x in range(width) if a[x] != b[x]))
+        x1 = max(x1, next(x for x in range(width - 1, -1, -1) if a[x] != b[x]) + 1)
+    return x0, rows[0], x1, rows[-1] + 1
+
+
 def encode_gif(
     frames: list[bytes],
     *,
     width: int,
     height: int,
-    delay_cs: int = 8,
+    delay_cs: int | list[int] = 8,
     loop: int = 0,
     comment: bytes = b"",
+    palette: tuple[tuple[int, int, int], ...] = _PALETTE,
+    scale: int = 1,
+    diff: bool = False,
 ) -> bytes:
-    """Encode indexed 4-bit pixel frames (values 0..15) into a looping GIF89a."""
-    if type(width) is not int or type(height) is not int or not (1 <= width <= 1024 and 1 <= height <= 1024):
-        raise ValueError("width and height must be integers in 1..1024")
-    if not frames or len(frames) > 240:
-        raise ValueError("frames must contain 1..240 frames")
-    _validate_delay_cs(delay_cs)
+    """Encode indexed pixel frames into a looping GIF89a (frames are drawn over the previous one).
+
+    ``palette`` is 2..256 RGB triples (DRAgoWing's 16 colours by default); every pixel is an index into it. The
+    global colour table has 2**bits entries (bits = max(2, bit length of the last index)), padded with black.
+    ``delay_cs`` is one delay or one per frame (1/100 s). ``scale`` draws each pixel as a scale x scale block, and
+    ``diff`` stores only the rectangle that changed since the previous frame (a 1x1 patch when nothing did).
+    """
+    if type(width) is not int or type(height) is not int or type(scale) is not int or scale < 1 \
+            or not (1 <= width * scale <= 4096 and 1 <= height * scale <= 4096):
+        raise ValueError("width and height (times scale) must be integers in 1..4096")
+    if not frames or len(frames) > 10000:
+        raise ValueError("frames must contain 1..10000 frames")
+    delays = [delay_cs] * len(frames) if type(delay_cs) is int else list(delay_cs)
+    if len(delays) != len(frames):
+        raise ValueError("one delay per frame")
+    for delay in delays:
+        _validate_delay_cs(delay)
     if type(loop) is not int or loop < 0 or loop > 65535:
         raise ValueError("loop must be an integer in 0..65535")
+    if not 2 <= len(palette) <= 256 or any(len(c) != 3 or any(type(v) is not int or not 0 <= v <= 255 for v in c)
+                                         for c in palette):
+        raise ValueError("palette must hold 2..256 RGB triples of integers in 0..255")
 
     expected_len = width * height
+    top = len(palette) - 1
     for idx, frame in enumerate(frames):
         if not isinstance(frame, (bytes, bytearray)) or len(frame) != expected_len:
             raise ValueError(f"frame {idx} length must equal width * height")
-        if any(px > 15 for px in frame):
-            raise ValueError(f"frame {idx} pixel index exceeds 15")
+        if max(frame) > top:
+            raise ValueError(f"frame {idx} pixel index exceeds {top}")
 
+    bits = max(2, top.bit_length())
     buf = bytearray(b"GIF89a")
-    # Logical Screen Descriptor: 16-color GCT (packed: 1 011 0 011 = 0xB3)
-    buf.extend(struct.pack("<HHBBB", width, height, 0xB3, 0, 0))
-    for r, g, b in _PALETTE:
+    # Logical Screen Descriptor: global colour table of 2**bits colours (16 colours: 1 011 0 011 = 0xB3)
+    buf.extend(struct.pack("<HHBBB", width * scale, height * scale, 0x80 | (bits - 1) << 4 | (bits - 1), 0, 0))
+    for r, g, b in (*palette, *[(0, 0, 0)] * ((1 << bits) - len(palette))):
         buf.extend((r, g, b))
 
     if comment:
@@ -138,16 +170,101 @@ def encode_gif(
     buf.extend(struct.pack("<H", loop))
     buf.append(0)
 
-    for frame in frames:
-        # Graphic Control Extension (delay in 1/100 s)
+    prev = None
+    for frame, delay in zip(frames, delays):
+        frame = bytes(frame)
+        x0, y0, x1, y1 = (0, 0, width, height) if prev is None or not diff else _changed_rect(frame, prev, width, height)
+        rows = [frame[y * width + x0:y * width + x1] for y in range(y0, y1)]
+        if scale > 1:
+            rows = [line for row in rows for line in [bytes(c for c in row for _ in range(scale))] * scale]
+        # Graphic Control Extension (delay in 1/100 s, do not dispose)
         buf.extend(b"\x21\xF9\x04\x04")
-        buf.extend(struct.pack("<HBB", delay_cs, 0, 0))
+        buf.extend(struct.pack("<HBB", delay, 0, 0))
         # Image Descriptor
-        buf.extend(struct.pack("<BHHHHB", 0x2C, 0, 0, width, height, 0))
-        buf.extend(_lzw_encode(bytes(frame), 4))
+        buf.extend(struct.pack("<BHHHHB", 0x2C, x0 * scale, y0 * scale, (x1 - x0) * scale, (y1 - y0) * scale, 0))
+        buf.extend(_lzw_encode(b"".join(rows), bits))
+        prev = frame
 
     buf.append(0x3B)
     return bytes(buf)
+
+
+def _lzw_decode(data: bytes, min_code_size: int, count: int) -> bytes:
+    clear, eoi = 1 << min_code_size, (1 << min_code_size) + 1
+    size, pos, out = min_code_size + 1, 0, bytearray()
+    table: list[bytes] = []
+    prev = None
+    bits = int.from_bytes(data, "little")
+    total = len(data) * 8
+
+    def reset():
+        nonlocal table, size, prev
+        table = [bytes([i]) for i in range(clear)] + [b"", b""]
+        size, prev = min_code_size + 1, None
+
+    reset()
+    while pos + size <= total and len(out) < count:
+        code = (bits >> pos) & ((1 << size) - 1)
+        pos += size
+        if code == clear:
+            reset()
+            continue
+        if code == eoi:
+            break
+        if code < len(table):
+            entry = table[code]
+            if prev is not None:
+                table.append(prev + entry[:1])
+        elif prev is not None and code == len(table):
+            entry = prev + prev[:1]
+            table.append(entry)
+        else:
+            raise ValueError("bad LZW code")
+        out += entry
+        prev = entry
+        if len(table) == (1 << size) and size < 12:
+            size += 1
+    return bytes(out)
+
+
+def read_gif(data: bytes) -> dict:
+    """Read a GIF89a back as palette indices: ``{width, height, frames}``, each frame the whole screen after drawing it.
+
+    A small checker for this module's output (and FFSS pixel water): frames are drawn over the previous one.
+    """
+    if data[:6] != b"GIF89a":
+        raise ValueError("bad GIF signature")
+    w, h, flags = struct.unpack("<HHB", data[6:11])
+    pos = 13 + (3 * (2 << (flags & 7)) if flags & 0x80 else 0)
+    canvas = bytearray(w * h)
+    frames = []
+    while pos < len(data):
+        b = data[pos]
+        if b == 0x3B:
+            break
+        if b == 0x21:  # extension
+            pos += 2
+            while data[pos]:
+                pos += data[pos] + 1
+            pos += 1
+            continue
+        if b != 0x2C:
+            raise ValueError(f"unexpected block 0x{b:02x}")
+        x, y, fw, fh, _ = struct.unpack("<HHHHB", data[pos + 1:pos + 10])
+        min_size = data[pos + 10]
+        pos += 11
+        body = bytearray()
+        while data[pos]:
+            body += data[pos + 1:pos + 1 + data[pos]]
+            pos += data[pos] + 1
+        pos += 1
+        pix = _lzw_decode(bytes(body), min_size, fw * fh)
+        if len(pix) != fw * fh:
+            raise ValueError("GIF frame size mismatch")
+        for r in range(fh):
+            canvas[(y + r) * w + x:(y + r) * w + x + fw] = pix[r * fw:(r + 1) * fw]
+        frames.append(bytes(canvas))
+    return {"width": w, "height": h, "frames": frames}
 
 
 def _draw_line(buf: bytearray, width: int, height: int, x0: int, y0: int, x1: int, y1: int, color: int) -> None:

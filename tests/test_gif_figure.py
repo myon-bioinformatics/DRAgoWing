@@ -6,7 +6,7 @@ import re
 import unittest
 from unittest.mock import patch
 
-from dragolib.gif import _draw_dot, encode_gif, series_gif_bytes
+from dragolib.gif import _draw_dot, encode_gif, read_gif, series_gif_bytes
 from dragowing import figure_fence_html, figure_fence_spec, figure_fence_text, figure_gif, figure_svg, gif_series_figure
 
 
@@ -25,6 +25,29 @@ class GifFigureTests(unittest.TestCase):
             encode_gif([bytes([16] * 16)], width=4, height=4)
         with self.assertRaises(ValueError):
             encode_gif([bytes([0] * 15)], width=4, height=4)
+
+    def test_caller_palette_scale_diff_and_delays_read_back(self) -> None:
+        # 🎨 FFSS pixel water: its own palette, pixel-art scale, only the changed rectangle, >240 frames
+        palette = [(10, 20, 30), (200, 100, 50), (0, 255, 0)]
+        grids = [bytes([(i + t) % 3 if 2 <= i % 6 <= 4 and t % 3 else 0 for i in range(24)]) for t in range(300)]
+        raw = encode_gif(grids, width=6, height=4, palette=palette, scale=3, diff=True,
+                         delay_cs=[4 + t % 2 for t in range(300)])
+        self.assertEqual(raw[6:11], bytes([18, 0, 12, 0, 0x91]))  # 18x12 screen, 4-colour table (bits 2)
+        self.assertEqual(raw[13:25], bytes([10, 20, 30, 200, 100, 50, 0, 255, 0, 0, 0, 0]))
+        back = read_gif(raw)
+        self.assertEqual((back["width"], back["height"], len(back["frames"])), (18, 12, 300))
+        for grid, frame in zip(grids, back["frames"]):
+            self.assertEqual(frame, bytes(grid[(y // 3) * 6 + x // 3] for y in range(12) for x in range(18)))
+        self.assertLess(len(raw), len(encode_gif(grids, width=6, height=4, palette=palette, scale=3, delay_cs=4)))
+        noisy = bytes((i * 7919 >> 3) % 251 for i in range(256 * 256))  # fills the LZW table: clear codes
+        self.assertEqual(read_gif(encode_gif([noisy], width=256, height=256, palette=[(c, c, c) for c in range(256)]))
+                         ["frames"], [noisy])
+        with self.assertRaises(ValueError):
+            encode_gif(grids[:2], width=6, height=4, palette=palette, delay_cs=[4])
+        with self.assertRaises(ValueError):
+            encode_gif([bytes([3] * 24)], width=6, height=4, palette=palette)
+        with self.assertRaises(ValueError):
+            encode_gif(grids[:1], width=6, height=4, palette=[(0, 0, 0)])
 
     def test_gif_series_fence_html_and_svg_fallback(self) -> None:
         args = {
