@@ -331,7 +331,7 @@ class FigureTextTests(unittest.TestCase):
                         self.assertNotIn(drawn, text)
                         self.assertIn(f"{label} | 1", text)
 
-
+    def test_empty_series_and_bar_and_graph_record(self):
         self.assertIn("実数値", figure_fence_text(body("bar", labels=[], values=[])))
         self.assertIn("数値観測なし", figure_fence_text(body("series", x=[], y=[])))
         result = figure_fence_text(body("graph", nodes=["a", "b"], edges=[["a", "b"]],
