@@ -33,7 +33,7 @@ KNOWN_EXCEPTIONS = {
     ("scripts/build_heatmap_page.py", "import:pysaiyanweboo"),
     # Shared inspector from the same locked pages package; not Aoi’s sibling checkout.
     ("scripts/build_heatmap_page.py", "import:pswlib"),
-    ("tests/test_heatmap_page.py", "import:pysaiyanweboo"),
+    ("tests/test_heatmap_page.py", "import:pswlib"),
     ("tests/test_heatmap_page.py", "path:scripts/build_heatmap_page.py"),
     # This fixture is only run with BrowserTestKit’s locked browser test group.
     ("tests/graph_browser_fixture.py", "import:btk"),

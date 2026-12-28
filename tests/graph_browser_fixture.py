@@ -63,12 +63,13 @@ def graph_svg(dark, render_width, margin, *, clipped=False):
 
 def fixture(dark, render_width):
     import pysaiyanweboo as ui
+    from pswlib import sources as psw_sources
 
     svg = graph_svg(dark, render_width, MARGIN).decode("utf-8")
     graph = ui.scroll_html(svg, label="グラフ", kind="table", id="graph-scroll")
     return """<!doctype html><html lang="ja"><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
-    <style>""" + ui.core_css("modern" if dark else "github-like") + ui.css_source("scroll.css") + f"body{{margin:{BODY_MARGIN}px;font-family:sans-serif}}main{{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,{PANEL_MIN_WIDTH}px),1fr));gap:{COLUMN_GAP}px}}#svg svg{{width:{render_width}px;max-width:none}}" + """section{min-width:0}svg,img{height:auto;display:block}#fence svg{width:100%}svg{overflow:hidden}#graph-scroll{max-height:none;overflow-y:hidden;scrollbar-gutter:auto}</style>
+    <style>""" + ui.core_css("modern" if dark else "github-like") + psw_sources.css_source("scroll.css") + f"body{{margin:{BODY_MARGIN}px;font-family:sans-serif}}main{{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,{PANEL_MIN_WIDTH}px),1fr));gap:{COLUMN_GAP}px}}#svg svg{{width:{render_width}px;max-width:none}}" + """section{min-width:0}svg,img{height:auto;display:block}#fence svg{width:100%}svg{overflow:hidden}#graph-scroll{max-height:none;overflow-y:hidden;scrollbar-gutter:auto}</style>
     <body><main><section id="svg">""" + graph + """</section><section id="fence">""" + fenced + """</section></main>
     <script>
     window.addEventListener('load', () => {
@@ -83,7 +84,7 @@ def fixture(dark, render_width):
         && document.documentElement.scrollWidth <= innerWidth;
       document.body.dataset.graphResult = ok ? 'pass' : 'fail';
     });
-    </script>""" + ui.module_script(ui.js_source("scroll.js")) + "</body></html>"
+    </script>""" + ui.module_script(psw_sources.js_source("scroll.js")) + "</body></html>"
 
 
 
@@ -458,6 +459,7 @@ def check_local_scroll(page, selectors, layout):
 def review_html(reports):
     """CI-only presentation; preview SVGs are not measured observations."""
     import pysaiyanweboo as ui
+    from pswlib import forms as psw_forms, page as psw_page, sources as psw_sources
 
     def image(svg):
         return svg_data_uri(svg)
@@ -513,12 +515,12 @@ def review_html(reports):
                      min(row["contrast_ratio"] for row in report["labels"]["items"]),
                      len(overlaps), strict, allowed])
     evidence = ui.card(title="実ブラウザの検査結果", trusted_html=(
-        ui.checkbox("ラベルの重なりを許容する", id="review-policy") +
+        psw_forms.checkbox("ラベルの重なりを許容する", id="review-policy") +
         '<p>設定切替は保存済み判定の表示だけを変更します。プレビューは別条件であり未計測です。</p>'
         '<div class="ui-grid">' + "".join(cards) + '</div>' +
         ui.table(["画面・テーマ", "タイトルpx", "ラベル最小px", "最小コントラスト",
                   "重なり組数", "禁止", "許容"], rows)))
-    script = ui.js_source("ui.js") + r"""
+    script = psw_sources.js_source("ui.js") + r"""
 (() => {
   const byId = id => document.getElementById(id);
   const sliders = [...document.querySelectorAll("[data-margin]")];
@@ -561,7 +563,7 @@ def review_html(reports):
 .review pre{white-space:pre-wrap;overflow-wrap:anywhere}
 .review .ui-table{font-size:14px}
 """
-    return ui.render_document(title="グラフ視認性の検証", theme="github-like", css=css,
+    return psw_page.render_document(title="グラフ視認性の検証", theme="github-like", css=css,
                               trusted_html='<main class="ui-page ui-elements review">' +
                               comparison + preview + evidence + '</main>' + ui.module_script(script)), variants
 
@@ -875,6 +877,7 @@ def check_themes(browser, directory):
 def check_native_graph(browser, directory):
     """Check the constructor's actual declared geometry, on both existing rendering paths."""
     import pysaiyanweboo as ui
+    from pswlib import sources as psw_sources
     from hashlib import sha256
     from dragowing import fetch_plotly_js, figure_block, figure_fence_spec, standalone, _json_structure
     from test_figure_fence import GRAPH_RENDER_ARGS
@@ -891,7 +894,7 @@ def check_native_graph(browser, directory):
         spec = figure_fence_spec(_json_structure().dump_toon({"kind": "graph", "args": payload}))
         # Theme changes only colours; no resizing or font mutation after construction.
         spec["layout"].update(paper_bgcolor=bg, plot_bgcolor=bg)
-        markup = (f"<style>{ui.core_css('modern' if dark else 'github-like')}{ui.css_source('scroll.css')}"
+        markup = (f"<style>{ui.core_css('modern' if dark else 'github-like')}{psw_sources.css_source('scroll.css')}"
                   f"body{{margin:8px;max-width:none}}#collision-svg,#collision-plotly{{width:{width}px;max-width:none}}"
                   ".ui-shell-scroll{max-height:none!important;overflow-y:hidden;scrollbar-gutter:auto}"
                   "#collision-svg svg{display:block;max-width:none!important}</style>" +
@@ -899,7 +902,7 @@ def check_native_graph(browser, directory):
                                  label="静止 SVG", kind="table", id="native-svg-scroll") +
                   ui.scroll_html(figure_block(spec, "collision-plotly"),
                                  label="Plotly", kind="table", id="native-plotly-scroll") +
-                  ui.module_script(ui.js_source("scroll.js")))
+                  ui.module_script(psw_sources.js_source("scroll.js")))
         source = directory / f"{stem}.html"
         source.write_text(standalone("native graph", markup, plotly=True, embed=True), encoding="utf-8")
         report = {"viewport": viewport, "native_size": [width, height], "font_size": LABEL_SIZE,
